@@ -1,0 +1,258 @@
+{
+  "generated_at_utc": "2026-12-01T13:25:45.263430+00:00",
+  "feature_pipeline_version": "1.0.0",
+  "static": {
+    "metadata": {
+      "dataset_version": "1.0.0",
+      "source_root": "C:\\Users\\balaj\\Downloads\\American Sign Language Image Dataset (figerspelling original + keypoints + evaluation)",
+      "feature_pipeline_version": "1.0.0",
+      "feature_dim": 97,
+      "labels": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F",
+        "G",
+        "H",
+        "I",
+        "K",
+        "L",
+        "M",
+        "N",
+        "O",
+        "P",
+        "Q",
+        "R",
+        "S",
+        "T",
+        "U",
+        "V",
+        "W",
+        "X",
+        "Y"
+      ],
+      "split_strategy": "temporal_block_with_20_frame_buffer_plus_heldout_test_and_controlled_eval",
+      "train_stride": 2,
+      "eval_stride": 1,
+      "status_counts": {
+        "no_hand": 10732,
+        "ok": 51970
+      },
+      "saved_split_counts": {
+        "train": 33462,
+        "val": 8238,
+        "test": 678,
+        "controlled_eval": 9592
+      },
+      "per_split_class_counts": {
+        "train": {
+          "A": 1257,
+          "B": 1350,
+          "C": 1024,
+          "D": 1251,
+          "E": 1190,
+          "F": 1117,
+          "G": 1189,
+          "H": 1276,
+          "I": 1351,
+          "K": 1698,
+          "L": 1268,
+          "M": 1032,
+          "N": 1758,
+          "O": 1244,
+          "P": 1155,
+          "Q": 1667,
+          "R": 2319,
+          "S": 1328,
+          "T": 1798,
+          "U": 1326,
+          "V": 1551,
+          "W": 1513,
+          "X": 1389,
+          "Y": 1411
+        },
+        "val": {
+          "A": 313,
+          "B": 312,
+          "C": 248,
+          "D": 316,
+          "E": 298,
+          "F": 273,
+          "G": 305,
+          "H": 337,
+          "I": 327,
+          "K": 419,
+          "L": 292,
+          "M": 255,
+          "N": 434,
+          "O": 304,
+          "P": 262,
+          "Q": 453,
+          "R": 557,
+          "S": 337,
+          "T": 451,
+          "U": 327,
+          "V": 372,
+          "W": 375,
+          "X": 334,
+          "Y": 337
+        },
+        "test": {
+          "A": 30,
+          "B": 29,
+          "C": 28,
+          "D": 28,
+          "E": 29,
+          "F": 30,
+          "G": 29,
+          "H": 29,
+          "I": 20,
+          "K": 30,
+          "L": 29,
+          "M": 28,
+          "N": 30,
+          "O": 25,
+          "P": 21,
+          "Q": 26,
+          "R": 30,
+          "S": 30,
+          "T": 28,
+          "U": 30,
+          "V": 30,
+          "W": 30,
+          "X": 29,
+          "Y": 30
+        },
+        "controlled_eval": {
+          "A": 572,
+          "B": 367,
+          "C": 630,
+          "D": 409,
+          "E": 673,
+          "F": 698,
+          "G": 685,
+          "H": 179,
+          "I": 336,
+          "K": 148,
+          "L": 192,
+          "M": 657,
+          "N": 581,
+          "O": 284,
+          "P": 498,
+          "Q": 484,
+          "R": 114,
+          "S": 593,
+          "T": 588,
+          "U": 74,
+          "V": 17,
+          "W": 309,
+          "X": 333,
+          "Y": 171
+        }
+      }
+    },
+    "splits": {
+      "controlled_eval": {
+        "samples": 9592,
+        "shape": [
+          9592,
+          97
+        ],
+        "unique_classes": 24
+      },
+      "test": {
+        "samples": 678,
+        "shape": [
+          678,
+          97
+        ],
+        "unique_classes": 24
+      },
+      "train": {
+        "samples": 33462,
+        "shape": [
+          33462,
+          97
+        ],
+        "unique_classes": 24
+      },
+      "val": {
+        "samples": 8238,
+        "shape": [
+          8238,
+          97
+        ],
+        "unique_classes": 24
+      }
+    }
+  },
+  "dynamic": {
+    "metadata": {
+      "dataset_version": "1.0.0",
+      "source_root": "C:\\Users\\balaj\\Downloads\\sign lang J and Z\\SigNN Video Data",
+      "feature_pipeline_version": "1.0.0",
+      "sequence_length": 25,
+      "feature_dim": 90,
+      "labels": [
+        "J",
+        "Z"
+      ],
+      "split_strategy": "clip_level_75_15_10_seed_42",
+      "min_valid_frames": 8,
+      "status_counts": {
+        "ok": 710,
+        "too_few_detected_frames": 2
+      },
+      "saved_split_counts": {
+        "train": 532,
+        "val": 106,
+        "test": 72
+      },
+      "per_split_class_counts": {
+        "train": {
+          "J": 236,
+          "Z": 296
+        },
+        "val": {
+          "J": 47,
+          "Z": 59
+        },
+        "test": {
+          "J": 32,
+          "Z": 40
+        }
+      }
+    },
+    "splits": {
+      "test": {
+        "samples": 72,
+        "shape": [
+          72,
+          25,
+          90
+        ],
+        "unique_classes": 2
+      },
+      "train": {
+        "samples": 532,
+        "shape": [
+          532,
+          25,
+          90
+        ],
+        "unique_classes": 2
+      },
+      "val": {
+        "samples": 106,
+        "shape": [
+          106,
+          25,
+          90
+        ],
+        "unique_classes": 2
+      }
+    }
+  }
+}

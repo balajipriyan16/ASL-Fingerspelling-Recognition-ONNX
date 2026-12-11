@@ -1,0 +1,26 @@
+{
+  "feature_pipeline_version": "1.0.0",
+  "num_landmarks": 21,
+  "landmark_dims": 3,
+  "coordinate_convention": "wrist_relative_palm_scaled_3d",
+  "canonical_hand": "right",
+  "mirror_left_hand_to_canonical": true,
+  "scale_reference": "wrist_to_middle_mcp_distance",
+  "min_scale_epsilon": 1e-6,
+  "static_feature_groups": [
+    "normalized_landmarks_xyz",
+    "finger_joint_angles",
+    "finger_extension_ratios",
+    "adjacent_fingertip_distances",
+    "thumb_to_fingertip_distances",
+    "palm_orientation_and_geometry"
+  ],
+  "dynamic_sequence_length": 25,
+  "dynamic_feature_groups": [
+    "normalized_landmarks_xyz",
+    "wrist_trajectory_delta_xyz",
+    "index_pinky_tip_velocities_xyz",
+    "finger_joint_angles"
+  ],
+  "notes": "Training and inference MUST enforce matching feature_pipeline_version via model_manifest.json."
+}

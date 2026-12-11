@@ -1,0 +1,318 @@
+================================================================================
+IEEE RESEARCH PAPER MANUSCRIPT MATERIAL — ASL FINGERSPELLING RECOGNITION SYSTEM
+File: Papers/research paper.txt
+Note: Structured with IEEE sections, formulas, methodology, verified experimental tables,
+and references mapped to figures in analytics/. All metrics are directly measured from
+models/static_classifier.onnx, models/dynamic_classifier.onnx, training logs, and datasets.
+================================================================================
+
+PROPOSED IEEE PAPER TITLE OPTIONS
+---------------------------------
+1. "A Hybrid Static-Dynamic Lightweight Framework for Real-Time American Sign Language
+    Fingerspelling Recognition with Mirror-Aware Tracking and Name-Safe Contextual NLP"
+2. "Decoupled 3D Landmark Geometry and Motion-Gated Recurrent Modeling for Low-Latency
+    Edge ASL Fingerspelling Recognition"
+
+
+ABSTRACT
+--------
+Real-time vision-based American Sign Language (ASL) fingerspelling recognition remains
+challenging on consumer CPU hardware due to (i) high computational overhead of end-to-end
+convolutional image networks, (ii) inherent structural separation between 24 static
+postural letters (A–I, K–Y) and 2 dynamic motion-defined letters (J, Z), (iii) camera
+mirroring ambiguity and viewpoint domain shifts across signers, and (iv) post-recognition
+spellcheckers inadvertently corrupting unique proper nouns (person and place names).
+This work presents a dual-branch, ONNX-deployed edge recognition system built on 3D hand
+landmarks extracted via MediaPipe Hand Landmarker. Static postures are encoded into a
+canonical, wrist-centered, palm-scaled 97-dimensional geometric descriptor and classified
+by a 3-layer Multi-Layer Perceptron (StaticMLP, 68,696 parameters). Dynamic gestures J and
+Z are buffered across timestamp-resampled 25-frame sequences of 90-dimensional motion-aware
+features and classified by a motion-gated 2-layer Gated Recurrent Unit (DynamicGRU, 116,611
+parameters) trained with explicit negative-class mining (NONE) to eliminate tremor-induced
+false triggers. An explicit 6-state temporal commitment automaton enables continuous word
+formation—including consecutive repeated letters—without manual delimiter triggers.
+Finally, a hybrid post-recognition text alignment pipeline combining SymSpell Bigram-Viterbi
+decoding, consonant-skeleton matching, ASL visual confusion costs, pronounceability filters,
+and asynchronous LanguageTool/Datamuse proper-noun verification corrects fingerspelling errors
+while preserving unique names. Deployed via ONNX Runtime CPU alongside native DirectShow
+capture, the system achieves 99.38% validation accuracy and 94.40% held-out test accuracy
+(98.22% at confidence >= 0.85) on static letters, 100.00% test accuracy on dynamic J/Z, and
+5.4x–6.3x CPU inference speedups over native PyTorch (0.010 ms static / 0.181 ms dynamic).
+
+Index Terms—American Sign Language, Fingerspelling Recognition, Hand Landmarks, Gated
+Recurrent Unit (GRU), ONNX Runtime, Finite State Machine, Viterbi Word Alignment,
+Edge Computer Vision.
+
+
+================================================================================
+SECTION I. INTRODUCTION
+================================================================================
+Context & Motivation:
+- Fingerspelling bridges proper nouns, names, technical terminology, and out-of-vocabulary
+  concepts in ASL communication, requiring recognition of all 26 letters (A–Z) cleanly.
+- Conventional CNN image classifiers operating directly on cropped RGB bounding boxes
+  suffer from sensitivity to background clutter, lighting, skin-tone variance, and high
+  GPU/CPU cost. Meanwhile, lightweight thumbnail benchmarks such as 28x28 grayscale
+  datasets omit wrist joints, exclude dynamic J and Z, and cannot generalize to live webcam
+  streams.
+- Practical interactive systems require more than per-frame classification accuracy: they
+  need continuous temporal segmentation (turning a live video stream into discrete letters,
+  including double letters like 'L-L' in "HELLO"), non-signing hand isolation, viewpoint-
+  tolerant disambiguation for fine fist gestures (e.g., M/N/T), sub-millisecond inference
+  latency, and language post-processing that fixes fingerspelling omissions without mutating
+  a signer's name.
+
+Key Contributions:
+1. Decoupled Dual-Model 26-Class Pipeline: Splits ASL A–Z cleanly into a 97-dim geometric
+   StaticMLP (24 static classes) and a motion-gated 25x90 temporal DynamicGRU (3 classes:
+   J, Z, and mined NONE negatives), enforcing strict training/inference feature parity via
+   a versioned JSON manifest (`feature_pipeline_version = 1.0.0`).
+2. Leak-Free Multi-Dataset Protocol & Custom Domain Adaptation: Employs contiguous
+   temporal block splitting with 20-frame buffer gaps (eliminating frame-correlation data
+   leakage), 3D viewpoint rotation augmentation (±0.34 rad pitch/yaw/roll), clip-level
+   dynamic splitting, and targeted replay fine-tuning from a custom webcam clip (`LetterT.mp4`)
+   raising unseen personal accuracy on letter 'T' from 0.0% raw baseline to 100.0% (316/316)
+   without catastrophic forgetting across other classes.
+3. Temporal Stability & 6-State Commitment Automaton: Introduces adaptive exponential
+   landmark smoothing, probability EMA smoothing, orthonormal palm-frame T/N tie-breaking,
+   motion-gated GRU execution, and a 6-state state machine (`WAITING -> CANDIDATE -> DWELL ->
+   COMMITTED -> RELEASE_REQUIRED -> WAITING_AGAIN`) supporting both repeated identical letters
+   and rapid cosine-distance transitions.
+4. Name-Safe Hybrid Post-Recognition NLP & Edge Deployment: Formulates ASL-weighted
+   Bigram-Viterbi decoding paired with consonant-skeleton expansion, pronounceability rules,
+   and non-blocking online LanguageTool/Datamuse proper-noun verification, packaged with ONNX
+   Runtime CPU + Windows SAPI5 synthesis and asynchronous DirectShow acquisition.
+
+
+================================================================================
+SECTION II. RELATED WORK & LIMITATIONS ADDRESSED
+================================================================================
+1. Raw RGB CNNs vs. Skeleton/Landmark Descriptors:
+   - End-to-end 2D CNNs (e.g., ResNet/MobileNet on cropped RGB frames) encode background
+     texture and illumination alongside handshape. Using 21 3D hand keypoints from MediaPipe
+     Hand Landmarker abstracts background/skin color and reduces input dimensionality from
+     ~10^5 RGB pixels to 97 geometric descriptors (~1000x data reduction).
+2. Handling Dynamic Letters (J and Z):
+   - Many alphabet systems treat all 26 classes statically or drop J/Z altogether. Treating
+     J/Z as static snapshots discards stroke geometry, whereas running an RNN unconditionally
+     on every static hold triggers false J/Z during hand tremor. Our dual motion gate +
+     explicit `NONE` class prevents cross-regime interference.
+3. Post-Recognition NLP Over-Correction:
+   - Naïve dictionary edit-distance spellcheckers corrupt legitimate fingerspelled names
+     (e.g., rewriting BALAJI->BALI, PRIYA->PRO, RAHUL->RAUL, KIRAN->KORAN, MEENA->MEN).
+     Combining consonant-skeleton expansion for dropped-vowel shorthand (`HW->HOW`,
+     `MRNG->MORNING`) with strict auto-replace gating and async proper-noun lookup solves both.
+
+
+================================================================================
+SECTION III. PROPOSED METHODOLOGY & SYSTEM ARCHITECTURE
+================================================================================
+A. Camera Acquisition, Handedness Calibration & Adaptive Smoothing
+  - Asynchronous capture uses Windows DirectShow (`CAP_DSHOW`) first with `CAP_PROP_BUFFERSIZE=1`,
+    reducing camera initialization + first-frame readiness from 36.21 s (`CAP_MSMF`) to 2.90 s
+    total startup latency (with UI splash appearing immediately and NLP/TTS loaded in parallel).
+  - Selfie mirror ambiguity: When preview mirroring (`M in {0, 1}`) is applied, MediaPipe's
+    internal handedness classifier swaps Left <-> Right. Physical handedness `H_phys` is
+    recovered deterministically from reported label `H_mp` and calibration flag `I`:
+      invert = M XOR I
+      H_phys = flip(H_mp) if invert else H_mp.
+  - Non-signing hand isolation & grace period: Only the configured hand (`Right`, `Left`, or
+    `Auto`) enters inference; tracking continuity uses minimum wrist Euclidean distance and
+    preserves dwell state across brief occlusion (`grace <= 500 ms`).
+  - Adaptive Exponential Landmark Smoother: For frame landmarks L_t in R^{21x3} and palm
+    reference scale s = ||L_t[9] - L_t[0]||_2:
+      d_bar = (1/21) * sum_{k=0}^{20} ||L_t[k] - L_hat_{t-1}[k]||_2 / s
+      alpha_t = alpha_steady + min(1, d_bar / c_motion) * (alpha_moving - alpha_steady)
+      L_hat_t = alpha_t * L_t + (1 - alpha_t) * L_hat_{t-1}
+    where alpha_steady = 0.65, alpha_moving = 0.95, c_motion = 0.025.
+
+B. Canonical Normalization & Versioned Feature Engineering (`v1.0.0`)
+  1. Canonical Normalization (`normalize_landmarks`):
+     Each raw detection L in R^{21x3} is wrist-centered and scale-normalized by middle-MCP
+     distance s_0 = ||L[9] - L[0]||_2 (rejecting degenerate hands with s_0 < 1e-6):
+       L_norm = (L - L[0]) / s_0
+     If handedness == 'Left', X coordinates are mirrored (`L_norm[:, 0] *= -1`) into a
+     single right-hand canonical space.
+  2. Static 97-Dimensional Feature Descriptor x_s in R^97:
+     Concatenation of six geometric groups:
+       - x_coords in R^60: Flattened coordinates of landmarks 1..20.
+       - x_angles in R^15: Normalized joint flexion angles theta / pi in [0, 1] across all 5
+         digits (3 triplets per finger).
+       - x_tip_wrist in R^5: Euclidean distances ||L_norm[k] - L_norm[0]||_2 for k in {4,8,12,16,20}.
+       - x_adj in R^4: Adjacent fingertip distances ||(4,8), (8,12), (12,16), (16,20)||_2.
+       - x_thumb in R^4: Thumb-to-fingertip distances ||(4,8), (4,12), (4,16), (4,20)||_2.
+       - x_palm in R^9: Unit palm normal n_p = unit((L_norm[5]-L_norm[0]) x (L_norm[17]-L_norm[0])),
+         unit forward vector f_p = unit(L_norm[9]-L_norm[0]), palm width ||L_norm[5]-L_norm[17]||_2,
+         outer span ||L_norm[8]-L_norm[20]||_2, and thumb-to-pinky-MCP distance ||L_norm[4]-L_norm[17]||_2.
+  3. Dynamic (25 x 90) Temporal Sequence Tensor X_d in R^{25 x 90}:
+     A variable-length sequence buffer with timestamps {t_1, ..., t_T} is uniformly resampled
+     to T' = 25 frames along normalized time u in [0, 1]. Each frame concatenates:
+       L_norm[1:] (60) + delta_wrist (3) + delta_index_tip (3) + delta_pinky_tip (3)
+       + joint_angles (15) + palm_normal (3) + palm_forward (3) = 90 features/frame.
+
+C. Decoupled Dual Neural Architectures & Runtime Arbitration
+  1. StaticMLP (24 Classes: A–I, K–Y):
+     Architecture: Linear(97->256) -> BN1d -> ReLU -> Dropout(0.25) ->
+                   Linear(256->128) -> BN1d -> ReLU -> Dropout(0.25) ->
+                   Linear(128->64) -> BN1d -> ReLU -> Dropout(0.25) -> Linear(64->24).
+     Total trainable parameters: 68,696 (280,987 bytes ONNX).
+     Training loss: Inverse-frequency class-weighted Cross-Entropy with label smoothing 0.05,
+     AdamW (lr=1e-3, wd=1e-4), ReduceLROnPlateau (factor=0.5, patience=4), early stopping
+     patience=10, plus 3D rotational augmentation (+-0.34 rad pitch/yaw/roll, scale 0.95..1.05).
+  2. DynamicGRU (3 Classes: J, Z, NONE):
+     Architecture: 2-layer unidirectional GRU (input=90, hidden=96, dropout=0.25) ->
+                   Dual pooling z = 0.5 * h_T + 0.5 * mean_t(h_t) ->
+                   LayerNorm(96) -> Dropout(0.25) -> Linear(96->64) -> ReLU -> Dropout(0.25) -> Linear(64->3).
+     Total trainable parameters: 116,611 (470,669 bytes ONNX).
+     Training includes 4x temporal noise/warp augmentation plus `NONE` negative sequences
+     synthesized from static holds and random non-gesture wrist sweeps.
+  3. Motion Gate, Handshape Sanity Check & Palm-Frame Tie-Breaker:
+     - `MotionDetector` computes palm-normalized step displacement across wrist (0), index tip
+       (8), and pinky tip (20). Only when buffer_len >= 12, cumulative path >= 9.5 * theta_m
+       (theta_m = 0.075), and net displacement >= 0.35 (outside 850 ms cooldown) is DynamicGRU
+       invoked, alongside an anatomical extension clue (pinky > middle for J; index > middle for Z).
+     - `calibrate_tn_fist_probabilities`: For close N vs T ties (p_n < 0.80), projects thumb tip
+       relative to middle PIP along the orthonormal palm-across vector (L_norm[17]-L_norm[5]
+       orthogonalized against f_p) and compares ||L[4]-L[6]||_2 vs ||L[4]-L[14]||_2.
+
+D. 6-State Temporal Commitment State Machine
+  - Transition graph: `WAITING -> CANDIDATE -> DWELL -> COMMITTED -> RELEASE_REQUIRED -> WAITING_AGAIN`.
+  - Requires `min_candidate_frames = 2`, temporal stabilizer window = 6 frames (>=55% agreement),
+    and `dwell_duration_ms = 350 ms` (tolerating <= 2 brief dropout frames).
+  - Supports repeated identical letters via neutral drop (`conf < 0.35` for >= 2 frames) and
+    fast distinct switching via cosine feature distance (`1 - cos(x_curr, x_last) > 0.12`).
+
+E. Name-Safe Hybrid Bigram-Viterbi + Online NLP Alignment
+  - Offline Candidate Scoring & Viterbi Decoding:
+    Combines SymSpell unigrams (82,765 words) + bigrams (243,342 pairs) with a 15,000-word
+    consonant-skeleton map (`consonant_skeleton`, retaining initial char & deduplicated
+    consonants) and ASL-confusion-weighted DP edit distance:
+      Score(W_{1:M}) = sum_i [0.22 * log10(C_uni(w_i)) - 4.6 * D_ASL(r_i, w_i)]
+                     + sum_{i>=2} [0.85 * log10(C_bi(w_{i-1}, w_i))]
+    where D_ASL assigns reduced substitution penalty (0.65 vs 1.1) across 8 visually confusable
+    ASL clusters ({A,E,M,N,S,T}, {U,V,R,W}, {K,P}, {G,Q}, {C,O}, {I,J}, {D,Z}, {B,F}) and
+    0.30x/0.45x scaling for repeat collapses and vowel-dropped consonant skeletons.
+  - Proper-Noun & Name Protection:
+    In `auto_align` mode, tokens matching `_is_plausible_name_or_pronounceable()` (balanced
+    vowel ratio 0.28..0.72, no 4-consonant glitch runs), context cues (`NAME_CONTEXT_CUES`),
+    or cached online verdicts are shielded from non-identical/letter-dropping rewrites while
+    still correcting fingerspelled phrases (`"helo hw ar u" -> "HELLO, HOW ARE YOU?"`,
+    `"gd mrng" -> "GOOD MORNING"`) and preserving `"my name is balaji"`, `"priya is here"`,
+    `"hello sneha and meena"`, etc.
+  - Non-Blocking Online Verification: `OnlineNLPAdvisor` asynchronously queries LanguageTool
+    Title-Case sentence frames (`"I met <Word> today."`) + Datamuse API (`timeout = 2.5 s`,
+    8 s offline error backoff, persisted locally) with zero blocking on the camera loop.
+
+
+================================================================================
+SECTION IV. EXPERIMENTAL SETUP & DATASETS
+================================================================================
+- Training Hardware: NVIDIA GeForce RTX 5060 (8 GB VRAM), PyTorch 2.11.0+cu128 in WSL2 Ubuntu.
+- Deployment Evaluation Hardware: Windows 11 x64 CPU, ONNX Runtime 1.32.0 (`CPUExecutionProvider`).
+- Dataset Partitioning Hygiene:
+  * Static Train: 33,462 (`train.npz`) + 5,153 x 3 (`ctrl_train_clip1.npz`) + 1,100 x 2
+    (`letter_t_custom.npz` train slice) = 51,121 base -> 153,363 after 3D viewpoint augmentation.
+  * Static Validation: 8,238 frames (held-out temporal tail blocks with 20-frame gap).
+  * Static Test: 678 frames (`Dataset_Original/Test`, completely separate images).
+  * Controlled Unseen-Signer Test (`controlled_eval.npz`): 4,439 frames (Clip 2 independent signer).
+  * Custom User Held-Out Letter T (`letter_t_custom.npz` `X_test`): 316 frames (with 25-frame temporal gap).
+  * Dynamic Train / Val / Test (Clip-Level Split): 532 / 106 (`J`:47, `Z`:59) / 72 (`J`:32, `Z`:40) sequences.
+
+
+================================================================================
+SECTION V. QUANTITATIVE RESULTS, ABLATIONS & LATENCY ANALYSIS
+================================================================================
+All figures below correspond to generated plots stored in `analytics/`:
+  - Fig 1 (`01_training_validation_accuracy_vs_epochs.png`): Train/Val Accuracy curves (Static converged epoch 18 @ 99.38% val_acc; Dynamic reached 100.00% val_acc).
+  - Fig 2 (`02_training_validation_loss_vs_epochs.png`): Cross-entropy loss convergence over epochs.
+  - Fig 3 (`03_confusion_matrix_normalized_heatmap.png`): Normalized Confusion Matrix Heatmaps for Held-Out Test (94.40%) and Controlled Eval (84.41%).
+  - Fig 4 (`04_classwise_precision_recall_f1_bar.png`): Class-wise Precision, Recall, and F1-Score across all 26 ASL letters.
+  - Fig 5 (`05_roc_curves_with_auc.png`): Multi-class ROC Curves (`Micro-Avg AUC = 0.9832`, `Macro-Avg AUC = 0.9830`).
+  - Fig 6 (`06_precision_recall_curves.png`): Multi-class Precision-Recall Curves (`n = 5,117` combined test + controlled_eval).
+  - Fig 7 (`07_gru_sequence_length_vs_performance.png`): Dynamic GRU performance vs resampled sequence length `L in {4, 8, 12, 16, 20, 25}`.
+  - Fig 8 (`08_onnx_vs_original_inference_latency.png`): Mean & P95 single-sample CPU latency (PyTorch vs ONNX Runtime).
+  - Fig 9 (`09_inference_latency_distribution_boxplot.png`): Latency distribution across 350 CPU inference runs.
+  - Fig 10 (`10_ablation_study_configuration_vs_performance.png`): Ablation Study across configurations and datasets.
+
+Table I — Classification Accuracy Across All Evaluation Splits
+------------------------------------------------------------
+Model / Split                   Samples   Accuracy   Macro F1   Cov@0.85   Acc@0.85
+------------------------------------------------------------------------------------
+Static MLP — Validation          8,238     99.38%     0.9937     98.94%     99.78%
+Static MLP — Held-Out Test         678     94.40%     0.9428     91.30%     98.22%
+Static MLP — Controlled Eval     4,439     84.41%     0.7124     79.41%     94.72%
+Static MLP — Custom T Held-Out     316    100.00%       —          —          —
+Dynamic GRU — Validation           106    100.00%       —       100.00%    100.00%
+Dynamic GRU — Held-Out Test         72    100.00%       —       100.00%    100.00%
+------------------------------------------------------------------------------------
+*Numerical Parity Verification (PyTorch vs ONNX Runtime CPU):
+  Static max_abs_diff = 9.54e-7 | Dynamic max_abs_diff = 1.43e-6 (tolerance 1e-4).
+
+Table II — Selected Per-Class Metrics on Held-Out Test (n=678) & Controlled Eval (n=4,439)
+------------------------------------------------------------------------------------------
+  Test Split highlights (24 classes):
+    D: P=0.966, R=1.000, F1=0.982 (n=28) | N: P=0.750, R=1.000, F1=0.857 (n=30)
+    T: P=1.000, R=0.750, F1=0.857 (n=28) | M: P=0.821, R=0.821, F1=0.821 (n=28)
+    B, E, F, G, H, I, V, W: 1.000 F1 | Q: P=0.839, R=1.000, F1=0.912 | S: P=0.964, R=0.900, F1=0.931
+    Macro Avg: P=0.952, R=0.942, F1=0.943
+  Controlled Eval Unseen Signer highlights (24 classes, n=4,439):
+    W (F1=0.983), Q (P=0.92, R=0.95), S (P=0.90, R=0.98), Y (F1=0.882)
+    D (P=0.90, R=0.79), M (P=0.80, R=0.80), N (P=0.60, R=0.54), T (P=0.99, R=0.42), X (F1=0.676).
+
+Table III — Single-Sample CPU Inference Latency (PyTorch vs ONNX Runtime, 350 runs)
+-----------------------------------------------------------------------------------
+Model                   PyTorch Mean (P95 / Med)     ONNX CPU Mean (P95 / Med)   Speedup
+----------------------------------------------------------------------------------------
+Static MLP (97-dim)     0.054 ms (0.074 / 0.049)     0.010 ms (0.011 / 0.010)     5.4x
+Dynamic GRU (25x90)     1.142 ms (1.804 / 0.904)     0.181 ms (0.339 / 0.165)     6.3x
+----------------------------------------------------------------------------------------
+
+Table IV — Ablation Study Summary (Rendered in Fig. 10)
+-------------------------------------------------------
+Configuration                                  Held-Out Test   Controlled Eval   Custom LetterT
+1. Baseline v1.0 (Single-Signer)                  ~94.2%           ~69.3%            0.0%
+2. + Multi-Signer & 3D Aug + Custom LetterT        94.4%            84.4%          100.0%
+3. + Palm-Frame T/N Tie-Breaker                    94.7%            84.7%          100.0%
+4. + Confidence Gate (>= 0.85)                     98.2%            94.7%          100.0%
+
+Dynamic Sequence Length Empirical Trend (Fig. 7):
+  - Evaluates trained DynamicGRU at sequence lengths L in {4, 8, 12, 16, 20, 25}:
+    Accuracy rises steeply from L=4 (66.7%) and L=8 (84.7%) to L=12 (97.2%) and
+    saturates at 100.0% for L in [16, 25], validating our chosen window T'=25.
+
+Pipeline Startup Optimization Benchmark (Measured on Laptop Hardware):
+  - Replacing sequential `CAP_MSMF` (`8.03 s` open + `28.18 s` config/frame = `36.21 s`)
+    with parallelized DirectShow `CAP_DSHOW` + background SymSpell/SAPI5 threads reduced
+    first-frame readiness to `2.90 s` (~13x faster end-to-end launch).
+
+
+================================================================================
+SECTION VI. LIMITATIONS & FUTURE WORK
+================================================================================
+1. Closed-Fist Cross-Signer Generalization (M / N / T):
+   Thumb insertion depth beneath curled index and middle fingers exhibits subtle 3D
+   landmark occlusion across distinct hand anatomies and steep camera angles. Incorporating
+   broad multi-signer RGB datasets (such as the 5-signer Massey University ASL Gesture Dataset
+   or user-collected N/D/Q samples) alongside custom calibration closes this domain gap.
+2. Continuous Fingerspelling Phrase Transitions:
+   Version 1 segments discrete signs with explicit dwell and release intervals rather than
+   unsegmented co-articulated rapid ASL fingerspelling (where CTC / Transformer transducers
+   on large phrase corpora such as Google ASL Fingerspelling are suited for future work).
+3. Occlusion & Low-Light Camera Constraints:
+   MediaPipe Hand Landmarker confidence drops under severe motion blur or sub-optimal exposure,
+   motivating adaptive frame-rate fallback and multi-signer dataset expansion.
+
+
+================================================================================
+SECTION VII. SUGGESTED IEEE REFERENCE TOPICS (VERIFY EXACT METADATA BEFORE SUBMISSION)
+================================================================================
+- MediaPipe Hands / Tasks Vision framework (Zhang et al., Google Research, on-device 21-landmark
+  3D palm & hand tracking pipeline).
+- Cho et al., "Learning Phrase Representations using RNN Encoder-Decoder for Statistical
+  Machine Translation" (GRU formulation).
+- Barczak et al., Massey University ASL Hand Gesture Dataset (5-signer color ASL gesture corpus).
+- SymSpell (Wolf Garbe, Symmetric Delete Spelling Correction algorithm) & Viterbi dynamic
+  programming for noisy-channel word sequence decoding.
+- ONNX & Microsoft ONNX Runtime (cross-platform graph optimization & CPU edge inference).
+- Microsoft Speech API (SAPI5) / Windows DirectShow multimedia architecture.
+================================================================================

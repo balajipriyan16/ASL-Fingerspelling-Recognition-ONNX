@@ -1,0 +1,48 @@
+{
+  "config_version": "1.0.0",
+  "camera": {
+    "device_index": 0,
+    "frame_width": 640,
+    "frame_height": 480,
+    "target_fps": 30,
+    "mirror_preview": true
+  },
+  "hand_tracking": {
+    "signing_hand": "Right",
+    "max_num_hands": 2,
+    "min_hand_detection_confidence": 0.50,
+    "min_hand_presence_confidence": 0.50,
+    "min_tracking_confidence": 0.45,
+    "hand_loss_grace_ms": 500,
+    "invert_mediapipe_handedness_for_mirrored": false
+  },
+  "recognition": {
+    "static_confidence_threshold": 0.68,
+    "dynamic_confidence_threshold": 0.88,
+    "dwell_duration_ms": 350,
+    "stability_window_frames": 6,
+    "release_threshold": 0.35,
+    "transition_cosine_threshold": 0.12,
+    "dynamic_sequence_length": 25,
+    "dynamic_motion_threshold": 0.075,
+    "dynamic_cooldown_ms": 850
+  },
+  "nlp_alignment": {
+    "enabled": true,
+    "mode": "auto_align",
+    "max_edit_distance": 2,
+    "asl_confusion_aware": true,
+    "preserve_proper_nouns": true,
+    "use_online_nlp": true
+  },
+  "speech": {
+    "enabled": true,
+    "voice_id": "",
+    "rate_wpm": 175,
+    "volume": 1.0
+  },
+  "paths": {
+    "models_dir": "models",
+    "user_data_subdir": "ASLFingerspelling"
+  }
+}

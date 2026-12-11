@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0.0",
+  "all_letters": [
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+    "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"
+  ],
+  "static_labels": [
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "K", "L", "M",
+    "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y"
+  ],
+  "dynamic_labels": ["J", "Z"],
+  "known_visual_ambiguities": [
+    ["A", "E", "M", "N", "S", "T"],
+    ["U", "V", "R"],
+    ["K", "P"],
+    ["G", "Q"],
+    ["C", "O"],
+    ["D", "Z"],
+    ["I", "J"]
+  ]
+}

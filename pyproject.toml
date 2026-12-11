@@ -1,0 +1,18 @@
+[project]
+name = "asl-fingerspelling"
+version = "0.1.0"
+description = "Real-time ASL Fingerspelling Recognition System (MediaPipe + PyTorch/ONNX + Streamlit + Offline NLP Alignment)"
+requires-python = ">=3.11,<3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v --tb=short"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]

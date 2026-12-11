@@ -1,0 +1,67 @@
+{
+  "registry_version": "1.1.0",
+  "datasets": [
+    {
+      "id": "local_static_asl_24",
+      "name": "American Sign Language Image Dataset (Dataset_Original + Controlled Evaluation)",
+      "source_url": "local://C:/Users/balaj/Downloads/American Sign Language Image Dataset (figerspelling original + keypoints + evaluation)",
+      "license": "Academic/Kaggle source dataset (preserve original attribution)",
+      "authors": "Downloaded local static dataset (24 classes: A-I, K-Y)",
+      "classes_included": "24 static classes: A, B, C, D, E, F, G, H, I, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y",
+      "data_type": "static_rgb_images",
+      "suitable_for": ["static_24_letters_mlp_training", "heldout_test", "controlled_signer_eval"],
+      "limitations": [
+        "Dataset_Original/Train consists of sequential video frames (e.g., A1.mp4-img-*.jpg); splitting must use contiguous temporal blocks with buffer gaps rather than random shuffling.",
+        "Dataset_Keypoints contains visualized skeleton JPEGs rather than numeric coordinates; raw RGB images in Dataset_Original and Controlled Evaluation Dataset are processed directly through our MediaPipe Hand Landmarker pipeline for strict training/inference parity."
+      ],
+      "attribution": "Local downloaded ASL 24-class static dataset",
+      "download_instructions": "Already staged locally; processed via `python -m training.landmark_extraction.prepare_static`."
+    },
+    {
+      "id": "signn_dynamic_j_z",
+      "name": "SigNN Video Data [J, Z]",
+      "source_url": "local://C:/Users/balaj/Downloads/sign lang J and Z/SigNN Video Data",
+      "license": "SigNN Kaggle/GitHub project source license (verify before redistribution)",
+      "authors": "SigNN Project Contributors",
+      "classes_included": "2 dynamic classes: J (316 AVI clips), Z (396 AVI clips)",
+      "data_type": "video_clips_avi",
+      "suitable_for": ["dynamic_J_Z_gru_training", "clip_level_val_and_test"],
+      "limitations": [
+        "AVI header reports frame_count=0 on some clips; frame iteration must read until EOF.",
+        "Some clips contain lead-in/lead-out blank frames; clips with < 8 detected hand frames are filtered out during extraction."
+      ],
+      "attribution": "SigNN Video Data [J, Z]",
+      "download_instructions": "Already staged locally; processed via `python -m training.landmark_extraction.prepare_dynamic`."
+    },
+    {
+      "id": "google_asl_fingerspelling",
+      "name": "Google - American Sign Language Fingerspelling Recognition",
+      "source_url": "https://www.kaggle.com/competitions/asl-fingerspelling",
+      "license": "CC BY 4.0",
+      "authors": "Google Research & Georgia Tech (Kaggle Competition)",
+      "classes_included": "Phrase-level temporal sequences",
+      "data_type": "landmark_sequences_parquet",
+      "suitable_for": ["optional_future_continuous_fingerspelling"],
+      "limitations": [
+        "~189 GB uncompressed with phrase-level labels only; not required for Version 1 isolated fingerspelling."
+      ],
+      "attribution": "Google ASL Fingerspelling Recognition Competition (CC BY 4.0)",
+      "download_instructions": "Optional only; see docs/dataset_guide.md."
+    },
+    {
+      "id": "custom_webcam_collection",
+      "name": "Local User-Recorded Webcam Landmarks",
+      "source_url": "local://dataset/custom",
+      "license": "Project local user consent",
+      "authors": "Local contributor(s)",
+      "classes_included": "Static A-I, K-Y and Dynamic J, Z",
+      "data_type": "landmark_vectors_and_sequences",
+      "suitable_for": ["static_fine_tuning", "dynamic_J_Z_fine_tuning", "signer_independent_eval"],
+      "limitations": [
+        "Split strictly by session_id to avoid leakage."
+      ],
+      "attribution": "Internal project dataset",
+      "download_instructions": "Recorded directly via the Streamlit Dataset Collection page."
+    }
+  ]
+}

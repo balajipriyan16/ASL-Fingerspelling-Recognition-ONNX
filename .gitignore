@@ -1,0 +1,44 @@
+# Python & Virtual Environments
+.venv/
+.venv-train/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Large Datasets & User Recordings (keep directory structure via .gitkeep)
+dataset/public/*
+!dataset/public/.gitkeep
+dataset/custom/static/*
+!dataset/custom/static/.gitkeep
+dataset/custom/dynamic/*
+!dataset/custom/dynamic/.gitkeep
+dataset/processed/static_landmarks/*
+!dataset/processed/static_landmarks/.gitkeep
+dataset/processed/dynamic_sequences/*
+!dataset/processed/dynamic_sequences/.gitkeep
+dataset/exports/*
+!dataset/exports/.gitkeep
+
+# Training Checkpoints, Logs, and Release Bundles
+training/checkpoints/
+training/runs/
+logs/
+.user_data/
+dist/
+build/
+release/
+
+# Pretrained ONNX & MediaPipe runtime binaries (~8.2 MB total) are tracked intentionally
+# so extracted ZIP / git clone runs immediately after setup.bat.

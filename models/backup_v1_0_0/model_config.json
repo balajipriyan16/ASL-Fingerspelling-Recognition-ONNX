@@ -1,0 +1,23 @@
+{
+  "static_model": {
+    "input_dim": 97,
+    "num_classes": 24,
+    "hidden_dims": [
+      256,
+      128,
+      64
+    ],
+    "dropout": 0.25,
+    "use_batchnorm": true
+  },
+  "dynamic_model": {
+    "architecture": "gru",
+    "input_dim": 90,
+    "sequence_length": 25,
+    "num_classes": 3,
+    "hidden_dim": 96,
+    "num_layers": 2,
+    "dropout": 0.25,
+    "bidirectional": false
+  }
+}

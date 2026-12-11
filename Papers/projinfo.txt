@@ -1,0 +1,222 @@
+================================================================================
+ASL FINGERSPELLING RECOGNITION SYSTEM — COMPLETE PROJECT REFERENCE (Papers/projinfo.txt)
+From Scratch Overview, Architecture, Models, Datasets, Engineering Fixes & Deployment
+Updated: 2026-12-06
+================================================================================
+
+1. EXECUTIVE PROJECT SUMMARY (FROM SCRATCH)
+-------------------------------------------
+What This Project Solves:
+Real-time American Sign Language (ASL) fingerspelling recognition across the complete
+26-letter English alphabet (A–Z), engineered from scratch for:
+  - Accurate real-time webcam tracking on everyday Windows 10/11 laptops (CPU-only
+    ONNX Runtime deployment — zero PyTorch, CUDA, or manual Python installation required).
+  - Clean separation between PyTorch GPU training (WSL2 Ubuntu + RTX 5060) and Windows
+    CPU edge inference via versioned feature schemas and ONNX parity verification.
+  - Natural word and sentence formation without manual button pressing per letter, using
+    an explicit 6-state automatic commitment state machine, followed by a name-safe
+    hybrid offline+online NLP word aligner and asynchronous Windows SAPI5 voice output.
+
+Core Design Principle (Why Hybrid Static + Dynamic Split?):
+24 ASL fingerspelling letters (A–I, K–Y) are static handshapes defined in a single frame,
+whereas 2 letters (J and Z) are inherently dynamic trajectories traced over time (I+hook
+for J, index zigzag for Z). Combining a lightweight static MLP classifier with a
+motion-gated dynamic GRU sequence classifier prevents temporal confusion between static I/D
+and dynamic J/Z while preserving sub-millisecond inference latency.
+
+
+2. HARDWARE, OS & SOFTWARE ENVIRONMENT
+--------------------------------------
+A. Development & Windows Runtime Environment (`.venv`)
+  - OS: Windows 10 / 11 x64
+  - Python: CPython 3.12.13 (managed via `uv` — intentionally chosen over host Python
+    3.13.5 because Google MediaPipe Tasks prebuilt Windows wheels target Python 3.9–3.12)
+  - Core Runtime Packages (`requirements-runtime.txt`):
+    * streamlit==1.67.0              (Multi-page web dashboard UI)
+    * opencv-python==4.14.0.94       (Camera capture, DirectShow/MSMF, native OpenCV desktop UI)
+    * mediapipe==0.10.35             (MediaPipe Tasks Hand Landmarker API + `hand_landmarker.task`)
+    * onnxruntime==1.32.0            (CPUExecutionProvider ONNX Runtime inference)
+    * numpy==2.2.6, pillow==12.3.0   (Tensor operations & preview frames)
+    * symspellpy==6.10.2, rapidfuzz==3.14.6  (Fast offline unigram/bigram NLP alignment)
+    * pywin32==312, pyttsx3==2.99    (Windows SAPI5 COM speech engine)
+    * pydantic==2.14.4               (Config & manifest validation)
+  - Dev/QA Packages (`requirements-dev.txt`):
+    * pytest==9.2.0, pytest-cov==7.1.0, ruff==0.17.6
+
+B. Training Environment (`WSL2 Ubuntu`, `.venv-train`)
+  - OS / Kernel: WSL2 Ubuntu (`6.6.114.1-microsoft-standard-WSL2`)
+  - Python: 3.12.16 (provisioned via `uv`)
+  - GPU Hardware: NVIDIA GeForce RTX 5060 (8,151 MiB VRAM)
+  - Core Training Packages (`requirements-training.txt`):
+    * torch==2.11.0+cu128 (CUDA 12.8 enabled)
+    * onnx==1.23.2, onnxscript==0.7.2, onnxruntime==1.32.0
+    * scikit-learn==1.9.1, matplotlib==3.11.2, seaborn==0.13.2, pyyaml
+
+
+3. DATASETS USED & FEATURE ENGINEERING PIPELINE
+-----------------------------------------------
+All training and evaluation datasets are processed identically through `FeaturePipeline`
+(`configs/feature_config.json`, `feature_pipeline_version="1.0.0"`) using the exact
+`models/hand_landmarker.task` (7,819,105 bytes) binary used during live webcam inference:
+
+A. Raw Datasets Staged Externally (~7.35 GB total)
+  1. Static Dataset (~3.32 GB RGB images):
+     `C:\Users\balaj\Downloads\American Sign Language Image Dataset (figerspelling original + keypoints + evaluation)`
+     - `Dataset_Original/Train` & `Dataset_Original/Test` (clip-sequenced JPG frames)
+     - `Controlled Evaluation Dataset` (independent signer `.MOV` frame extracts)
+  2. Dynamic J & Z Dataset (~4.03 GB AVI videos):
+     `C:\Users\balaj\Downloads\sign lang J and Z\SigNN Video Data`
+     - 316 `.avi` clips for `J` + 396 `.avi` clips for `Z` (712 clips total; 710 valid)
+  3. Custom User Calibration Video:
+     `C:\Users\balaj\Downloads\Custom Dataset\LetterT.mp4` -> `dataset/custom/static/LetterT.mp4`
+     - 1920x1080 @ 30 FPS, 733 frames. Extracted across both unflipped (`Right`) and
+       mirrored (`Left` -> canonically flipped) passes, split temporally with a 25-frame
+       gap buffer: 1,100 train samples (`X_train`) and 316 held-out test samples (`X_test`)
+       saved to `dataset/custom/static/letter_t_custom.npz`.
+
+B. Processed Landmark Datasets (`dataset/processed/`)
+  - Static (`static_landmarks/`, float32 shape `(N, 97)`):
+    * Leak-free contiguous temporal block split with a 20-frame buffer gap per source clip
+      (never random frame-level split across correlated adjacent video frames):
+      - `train.npz`: 33,462 samples
+      - `val.npz`: 8,238 samples
+      - `test.npz`: 678 samples (`Dataset_Original/Test`)
+      - `ctrl_train_clip1.npz`: 5,153 samples (Clip 1 of independent signer, repeated 3x)
+      - `controlled_eval.npz`: 4,439 samples (Held-out Clip 2 of independent signer)
+      - `letter_t_custom.npz`: 1,100 train (repeated 2x -> 2,200) + 316 held-out test
+      - Total base training merged: 51,121 samples -> 153,363 samples after 3x 3D
+        viewpoint rotation augmentation (`±0.34 rad` / `~±19 deg`, scale `0.95..1.05`,
+        Gaussian jitter `sigma=0.008`).
+  - Dynamic (`dynamic_sequences/`, float32 shape `(N, 25, 90)`):
+    * 75/15/10 clip-level split (`seed=42`, minimum 8 valid detected frames):
+      - `train.npz`: 532 real J/Z sequences (plus synthetic static/random `NONE` negatives
+        mined from static samples + 4x temporal jitter/warp augmentation during training)
+      - `val.npz`: 106 real sequences (`J`: 47, `Z`: 59)
+      - `test.npz`: 72 real sequences (`J`: 32, `Z`: 40)
+
+C. Shared Feature Extraction (`app/feature_extraction/`)
+  1. Canonical Landmark Normalization (`landmark_normalizer.py`):
+     - Validates shape `(21, 3)`, finiteness, and non-zero spread; centers all points at
+       wrist (`landmark 0`); normalizes scale by `||lm[9] - lm[0]||` (wrist to middle MCP);
+       mirrors Left-hand X coordinates (`x -> -x`) to canonical Right-hand geometry.
+  2. Static 97-Dim Geometric Feature Vector (`geometry_features.py`):
+     - `[0:60]`  Canonically normalized landmarks 1..20 `(x, y, z)` flattened
+     - `[60:75]` 15 normalized finger joint angles (`arccos / pi` in `[0, 1]`) across
+                 thumb, index, middle, ring, pinky
+     - `[75:80]` 5 fingertip-to-wrist distances (`lm 4, 8, 12, 16, 20`)
+     - `[80:84]` 4 adjacent fingertip distances (`4-8, 8-12, 12-16, 16-20`)
+     - `[84:88]` 4 thumb-to-fingertip distances (`4-8, 4-12, 4-16, 4-20`)
+     - `[88:97]` 9 palm geometry features: unit palm normal `(3)`, unit palm forward
+                 vector `(3)`, palm width `||5-17||`, outer tip span `||8-20||`,
+                 thumb-to-pinky-MCP distance `||4-17||`.
+  3. Dynamic `(25, 90)` Temporal Feature Tensor (`temporal_features.py`):
+     - Resamples variable-length `(T, 21, 3)` buffers via monotonic timestamp linear
+       interpolation (`resample_sequence`) to fixed length `T = 25`.
+     - Per-frame 90-dim vector: `[0:60]` normalized landmarks 1..20, `[60:63]` wrist
+       velocity delta, `[63:66]` index tip (`8`) delta, `[66:69]` pinky tip (`20`) delta,
+       `[69:84]` 15 joint angles, `[84:90]` palm normal + forward vector.
+
+
+4. END-TO-END LIVE RECOGNITION ARCHITECTURE (`app/`)
+---------------------------------------------------
+Step 1 — Camera Capture & Threading (`app/camera/`):
+  - Windows capture factory prefers `cv2.CAP_DSHOW` first (`~3.3 s` cold open + format
+    setup vs `~36.2 s` on `CAP_MSMF`, `~11x` faster), falling back to `CAP_MSMF` / `CAP_ANY`.
+  - `_AsyncFrameGrabber` (Desktop) & `CameraRecognitionWorker` (Web UI) continuously drain
+    camera frames in daemon threads into 1-slot overwritten buffers so zero queue lag occurs.
+
+Step 2 — Hand Tracking & Mirror-Safe Handedness (`app/hand_tracking/`):
+  - MediaPipe Hand Landmarker runs in `VIDEO` tracking mode with monotonic timestamps
+    (`num_hands=2`, detection conf `0.50`, presence conf `0.50`, tracking conf `0.45`).
+  - `resolve_physical_handedness()` accounts for webcam selfie-mirroring inversion
+    (`should_invert = mirror_preview ^ invert_mediapipe_handedness_for_mirrored`).
+  - `SigningHandTracker` supports `"Right"`, `"Left"`, and `"Auto"` modes, tracks wrist
+    proximity across dual-hand frames, applies `AdaptiveLandmarkSmoother` (`steady_alpha=0.65`,
+    `moving_alpha=0.95`, `motion_cutoff=0.025`), enforces a `500 ms` grace period during
+    transient loss, and passes `selected_index` so `draw_hands_overlay()` always highlights
+    the active tracked signing hand in bright green `(46, 204, 113)`.
+
+Step 3 — Dual ONNX Inference, Motion Gate & Fist Tie-Breaker (`app/recognition/`):
+  - Static MLP (`StaticMLP`): `97 -> 256 -> 128 -> 64 -> 24` (`68,696` parameters, BatchNorm1d,
+    ReLU, Dropout `0.25`), exported to `models/static_classifier.onnx` (`280,987` bytes).
+  - Dynamic GRU (`DynamicGRU`): `90 -> 96` (2-layer unidirectional GRU, dropout `0.25`) ->
+    `0.5 * last_hidden + 0.5 * mean_pool` -> `LayerNorm -> Linear(96->64) -> ReLU -> Linear(64->3)`
+    for `["J", "Z", "NONE"]` (`116,611` parameters), exported to `models/dynamic_classifier.onnx`
+    (`470,669` bytes).
+  - `calibrate_tn_fist_probabilities()` disambiguates borderline `T` vs `N` ties using canonical
+    3D orthonormal palm-across projection (`thumb_tip` vs `middle_pip`, `index_pip` vs `ring_pip`).
+  - `ProbabilitySmoother` (`alpha=0.55`) stabilizes static probabilities.
+  - `MotionDetector` monitors rolling palm-normalized wrist + fingertip displacements
+    (`motion_threshold=0.075`, `min_path_multiplier=9.5`, `min_net_displacement=0.35`,
+    `dynamic_cooldown_ms=850`) + ASL pinky/index extension sanity check before invoking Dynamic GRU.
+
+Step 4 — 6-State Commitment State Machine (`commitment_state_machine.py`):
+  - States: `WAITING -> CANDIDATE -> DWELL -> COMMITTED -> RELEASE_REQUIRED -> WAITING_AGAIN`.
+  - Default parameters (`configs/default_config.json`):
+    `static_confidence_threshold=0.68`, `dynamic_confidence_threshold=0.88`,
+    `dwell_duration_ms=350`, `stability_window_frames=6`, `release_threshold=0.35`,
+    `transition_cosine_threshold=0.12`, `min_candidate_frames=2`, `max_dwell_dropout_frames=2`.
+  - Supports repeated consecutive letters (e.g. `HELLO`, `BOOK`, `APPLE`) cleanly after
+    brief neutral release, plus fast cosine-based distinct letter switching.
+
+Step 5 — Text Builder & Hybrid Name-Safe NLP (`app/text_builder/`):
+  - `TextManager` maintains thread-safe character buffer, undo stack (`100` entries), space,
+    backspace, finish-word, clear, suggestion application, and cached immutable `TextSnapshot`.
+  - `OfflineNLPAligner`: Uses SymSpell (`82,765` English unigrams + async `243,342` bigrams),
+    15k-word consonant-skeleton lookup, ASL-confusion-aware DP edit distance (`M/N/S/T/A/E`,
+    `U/V/R/W`, `K/P`, `G/Q`, `C/O`, `I/J`, `D/Z`, `B/F`), Viterbi sentence decoding,
+    question/greeting punctuation (`"helo hw ar u" -> "HELLO, HOW ARE YOU?"`, `"gd mrng" -> "GOOD MORNING"`),
+    and multi-layer name protection (pronounceability check + length/skeleton gating + context
+    cues + custom vocab persistence) so unique names like `BALAJI`, `PRIYA`, `RAHUL`, `KIRAN`,
+    `SNEHA`, `MEENA` are never silently altered.
+  - `OnlineNLPAdvisor` (`online_nlp.py`): Optional non-blocking HTTPS verification via
+    LanguageTool API (`https://api.languagetool.org/v2/check`, including Title-Case proper-noun
+    probing) + Datamuse API (`https://api.datamuse.com/words`), persistently cached in
+    `%LOCALAPPDATA%\ASLFingerspelling\online_nlp_cache.json` with automatic offline fallback.
+
+Step 6 — Asynchronous Windows SAPI5 Speech & Dual User Interfaces:
+  - `SpeechWorker` + `OfflineTTSEngine` (`app/speech/`): Background COM-initialized `SAPI.SpVoice`
+    playback with silent startup warmup, voice selection (David/Zira/system voices), rate/volume
+    control, and non-overlapping queueing.
+  - Native OpenCV Desktop App (`app/desktop_app.py`, `run standaloneapp.bat`):
+    * Opens an instant loading splash window while DSHOW camera, SymSpell NLP, and SAPI5 TTS
+      initialize in parallel (`~2.90 s` to first webcam frame vs `~38.3 s` before).
+    * Handles all hotkeys (`Space`, `Backspace`, `Enter`, `Tab`, `N`, `U`, `C`, `S`, `H`, `M`, `Esc/Q`)
+      uniformly in both frame and idle-poll branches so keystrokes never drop.
+  - Streamlit 3-Page Web UI (`app/streamlit_app.py`, `run app.bat`):
+    * Page 1: Live Fingerspelling (`480x360` JPEG preview fragment @ 160ms, dwell telemetry, NLP pills, Speak)
+    * Page 2: Dataset Collection (live static/dynamic webcam recorder, duplicate-pose guard, review/export)
+    * Page 3: Settings & Diagnostics (camera, hand/mirror calibration, thresholds, online/offline NLP, SAPI voice, logs)
+
+
+5. VERIFIED MODEL METRICS & LATENCY SUMMARY
+-------------------------------------------
+Static MLP (`models/static_classifier.onnx`, `68,696` params):
+  - Validation (`n=8,238`):      99.38% acc | Macro F1: 0.9937 | >=0.85 conf: 99.78% (cov 98.94%)
+  - Held-out Test (`n=678`):     94.40% acc | Macro F1: 0.9428 | >=0.85 conf: 98.22% (cov 91.30%)
+  - Controlled Eval (`n=4,439`): 84.41% acc | Macro F1: 0.7124 | >=0.85 conf: 94.72% (cov 79.41%)
+  - Custom `LetterT.mp4` (`n=316` held-out): 100.00% acc (`316/316`, up from `0.0%` baseline)
+  - ORT Parity vs PyTorch: max abs diff `9.54e-7`
+Dynamic GRU (`models/dynamic_classifier.onnx`, `116,611` params):
+  - Validation (`n=106`):        100.00% acc (`J`: 47, `Z`: 59)
+  - Held-out Test (`n=72`):      100.00% acc (`J`: 32, `Z`: 40)
+  - ORT Parity vs PyTorch: max abs diff `1.43e-6`
+Measured CPU Inference Latency (350 runs, single sample):
+  - Static MLP: PyTorch CPU mean `0.054 ms` (P95 `0.074 ms`) -> ONNX CPU mean `0.010 ms` (P95 `0.011 ms`) (~5.4x faster)
+  - Dynamic GRU: PyTorch CPU mean `1.142 ms` (P95 `1.804 ms`) -> ONNX CPU mean `0.181 ms` (P95 `0.339 ms`) (~6.3x faster)
+
+
+6. REPOSITORY STRUCTURE GUIDE
+-----------------------------
+FingerSpelling IBM Proj/
+├── run app.bat / run standaloneapp.bat  (Workspace one-click launchers)
+├── configs/                             (`default_config.json`, `feature_config.json`, `labels.json`)
+├── app/                                 (Production runtime modules & UI)
+├── training/                            (PyTorch models, dataset prep, WSL2 trainers, `generate_analytics.py`)
+├── models/                              (`static_classifier.onnx`, `dynamic_classifier.onnx`, `hand_landmarker.task`, `model_manifest.json`)
+├── analytics/                           (10 evaluation PNG figures)
+├── dataset/                             (`processed/`, `metadata/`, `custom/static/letter_t_custom.npz`)
+├── tests/                               (`unit/`, `integration/`, `model/` — 36 passed, 1 skipped on Windows `.venv`)
+├── INSTALLATION/                        (Two-segment portable Windows distribution package)
+└── Papers/                              (`projinfo.txt`, `research paper.txt`)
+================================================================================

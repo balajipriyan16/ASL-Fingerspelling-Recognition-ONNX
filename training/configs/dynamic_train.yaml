@@ -1,0 +1,28 @@
+seed: 42
+dataset_dir: dataset/processed/dynamic_sequences
+labels_path: configs/labels.json
+feature_config_path: configs/feature_config.json
+output_dir: training/checkpoints/dynamic
+
+model:
+  architecture: gru
+  input_dim: 90
+  sequence_length: 25
+  num_classes: 3
+  hidden_dim: 96
+  num_layers: 2
+  dropout: 0.25
+  bidirectional: false
+
+training:
+  epochs: 80
+  batch_size: 32
+  learning_rate: 0.001
+  weight_decay: 0.0002
+  early_stopping_patience: 15
+  use_class_weights: true
+  augment_train: true
+  aug_copies_per_sample: 4
+  include_none_negatives: true
+  static_dataset_dir: dataset/processed/static_landmarks
+  num_workers: 0

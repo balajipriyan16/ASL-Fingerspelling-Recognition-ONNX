@@ -1,0 +1,79 @@
+{
+  "model_version": "1.0.0",
+  "export_date_utc": "2026-12-03T20:23:19.172445+00:00",
+  "feature_pipeline_version": "1.0.0",
+  "static_labels": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I",
+    "K",
+    "L",
+    "M",
+    "N",
+    "O",
+    "P",
+    "Q",
+    "R",
+    "S",
+    "T",
+    "U",
+    "V",
+    "W",
+    "X",
+    "Y"
+  ],
+  "dynamic_labels": [
+    "J",
+    "Z",
+    "NONE"
+  ],
+  "static_dataset_version": "1.0.0",
+  "dynamic_dataset_version": "1.0.0",
+  "validation_metrics": {
+    "static_val_acc": 0.9938091769847051,
+    "dynamic_val_acc": 1.0
+  },
+  "export_verification": {
+    "static": {
+      "onnx_file": "static_classifier.onnx",
+      "input_name": "static_features",
+      "output_name": "logits",
+      "input_shape": [
+        1,
+        97
+      ],
+      "max_abs_diff_vs_pytorch": 9.5367431640625e-07,
+      "tolerance": 0.0001,
+      "ort_providers_tested": [
+        "CPUExecutionProvider"
+      ],
+      "verified": true
+    },
+    "dynamic": {
+      "onnx_file": "dynamic_classifier.onnx",
+      "input_name": "dynamic_sequence",
+      "output_name": "logits",
+      "input_shape": [
+        1,
+        25,
+        90
+      ],
+      "max_abs_diff_vs_pytorch": 1.430511474609375e-06,
+      "tolerance": 0.0001,
+      "ort_providers_tested": [
+        "CPUExecutionProvider"
+      ],
+      "verified": true
+    }
+  },
+  "runtime_requirements": {
+    "onnxruntime_provider": "CPUExecutionProvider",
+    "requires_pytorch": false
+  }
+}
